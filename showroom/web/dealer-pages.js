@@ -81,7 +81,8 @@ const DealerSitePages=(()=>{
       return '<section class="page-copy-section"><h2>'+heading+"</h2>"+body+"</section>";
     }).join("");
   }
-  function paymentPageAllowed(key,options={},apr=true){
+  function paymentPageAllowed(key,options,apr=true){
+    options ??= {};
     if(key==="under-20k")return options.cash!==false && options.pricing!==false;
     if(!requiresApr.has(key))return true;
     if(!apr)return false;

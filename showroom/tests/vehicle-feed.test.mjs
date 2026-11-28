@@ -39,4 +39,6 @@ test("template page defaults respect dealer overrides and never enable unconfigu
   assert.ok(!get("franchise",{"new-vehicles":{enabled:false}}).includes("new-vehicles"));
   assert.ok(get("independent").includes("under-20k"));assert.ok(!get("bhph").includes("apply-financing"));
   assert.deepEqual(get("other"),["all-inventory"]);
+  const freshStore={profile:{siteTemplate:"independent"},pages:{}};
+  assert.deepEqual(DealerSitePages.list({...freshStore,options:null},true,false),DealerSitePages.list(freshStore,true,false));
 });
