@@ -26,4 +26,4 @@ export default async function handler(request) {
   return new Response(response.body,{status:response.status,headers});
 }
 
-export const config = {path:['/transfer-status','/demo','/demo/*','/api/*','/billing/*','/onboarding/*','/clients/*','/admin','/admin/']};
+export const config = {path:['/transfer-status','/demo','/demo/*','/api/*','/onboarding/*','/clients/*','/admin','/admin/']};

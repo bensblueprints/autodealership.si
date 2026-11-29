@@ -1,0 +1,7 @@
+{
+  "name": "autodealership-transfer",
+  "private": true,
+  "type": "module",
+  "scripts": {"test:billing": "node --test billing/account-readonly.test.mjs"},
+  "dependencies": {"pg": "8.16.3"}
+}
