@@ -13,7 +13,12 @@ export default async request => {
     const url=new URL(value);
     if (!url.hostname.endsWith('.neon.tech') || url.protocol!=='postgresql:' || url.searchParams.get('sslmode')!=='verify-full') throw new Error('Unsupported target');
     pool ||= new pg.Pool({connectionString:value,max:2,connectionTimeoutMillis:4000,idleTimeoutMillis:10000,application_name:'autodealership-billing-readonly-transfer'});
-    return pool.connect();
+    const client=await pool.connect();
+    try {
+      const identity=(await client.query("SELECT current_database() AS database,current_user AS role,current_setting('default_transaction_read_only') AS readonly")).rows[0];
+      if(identity.database!=='ads_dealership_billing' || identity.role!=='ads_dealership_billing_readonly' || identity.readonly!=='on')throw new Error('Unexpected billing target role');
+      return client;
+    } catch(error) {client.release();throw error;}
   };
   return createAccountHandler({connect,allowedHosts:hosts})(request);
 };
