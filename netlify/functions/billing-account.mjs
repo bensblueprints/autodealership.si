@@ -17,4 +17,4 @@ export default async request => {
   };
   return createAccountHandler({connect,allowedHosts:hosts})(request);
 };
-export const config={path:'/billing/account'};
+export const config={path:['/billing/account','/billing/*']};

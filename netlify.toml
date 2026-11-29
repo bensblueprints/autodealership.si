@@ -5,18 +5,6 @@
 [functions]
   node_bundler = "esbuild"
 
-[[redirects]]
-  from = "/billing/account"
-  to = "/.netlify/functions/billing-account"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/billing/*"
-  to = "/.netlify/functions/transfer-guard"
-  status = 200
-  force = true
-
 [[headers]]
   for = "/*"
   [headers.values]
