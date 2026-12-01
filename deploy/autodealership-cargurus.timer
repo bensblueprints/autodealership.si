@@ -2,7 +2,7 @@
 Description=Publish scheduled CarGurus inventory updates
 
 [Timer]
-OnCalendar=hourly
+OnCalendar=*-*-* 06,18:00:00 UTC
 Persistent=true
 RandomizedDelaySec=120
 Unit=autodealership-cargurus.service

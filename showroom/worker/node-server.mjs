@@ -527,14 +527,19 @@ createServer(async(req,res)=>{
         if (!tenant || !manager || req.headers.origin !== base.origin || !req.headers["content-type"]?.startsWith("application/json")) { res.writeHead(403,hdr).end(); return; }
         let input;
         try { input = JSON.parse(body); } catch { res.writeHead(400,hdr).end(); return; }
-        if (typeof input?.requested !== "boolean" || !(worker.validCarGurusId(input.dealerId) || (!input.requested && input.dealerId === ""))) { res.writeHead(422,hdr).end(); return; }
-        await pool.query("INSERT INTO public.cargurus_syndication(site_id,dealer_id,requested) VALUES ($1,$2,$3) ON CONFLICT(site_id) DO UPDATE SET dealer_id=excluded.dealer_id,requested=excluded.requested,last_sent=CASE WHEN cargurus_syndication.dealer_id=excluded.dealer_id THEN cargurus_syndication.last_sent END,sent_rows=CASE WHEN cargurus_syndication.dealer_id=excluded.dealer_id THEN cargurus_syndication.sent_rows END,last_result=CASE WHEN cargurus_syndication.dealer_id=excluded.dealer_id AND cargurus_syndication.requested=excluded.requested THEN cargurus_syndication.last_result ELSE NULL END", [tenant.id,input.dealerId,input.requested]);
+        if (typeof input?.requested !== "boolean" || typeof input.crmEmail !== "string" || typeof input.crmFormat !== "string") { res.writeHead(422,hdr).end(); return; }
+        const email=input.crmEmail.trim(), format=input.crmFormat;
+        if (((email || input.requested) && !worker.validCarGurusEmail(email)) || ((format || input.requested) && !worker.validCarGurusFormat(format))) {
+          res.writeHead(422,hdr).end("Enter a valid CRM email and select ADF or human-readable email."); return;
+        }
+        await pool.query("INSERT INTO public.cargurus_syndication(site_id,dealer_id,requested,crm_email,crm_format) VALUES($1,$2,$3,$4,$5) ON CONFLICT(site_id) DO UPDATE SET dealer_id=excluded.dealer_id,requested=excluded.requested,crm_email=excluded.crm_email,crm_format=excluded.crm_format,last_result=CASE WHEN cargurus_syndication.requested=excluded.requested AND cargurus_syndication.crm_email=excluded.crm_email AND cargurus_syndication.crm_format=excluded.crm_format THEN cargurus_syndication.last_result END",[tenant.id,tenant.id,input.requested,email,format]);
         res.writeHead(204,hdr).end(); return;
       }
       if (req.method !== "GET") { res.writeHead(405,{...hdr,Allow:csv?"GET":"GET, PUT"}).end(); return; }
-      const config = tenant ? (await pool.query("SELECT dealer_id,requested,last_sent,sent_rows,last_result FROM public.cargurus_syndication WHERE site_id=$1",[tenant.id])).rows[0] : null;
+      const config = tenant ? (await pool.query("SELECT requested,crm_email,crm_format,last_sent,sent_rows,last_result FROM public.cargurus_syndication WHERE site_id=$1",[tenant.id])).rows[0] : null;
       const origin = "https://" + (tenant ? tenant.verified_domain || tenant.slug + ".autodealership.si" : "demo.autodealership.si");
-      const feed = await worker.readCarGurusInventory(db,{origin,useDealerCash:!tenant || !!tenant.bhph,dealerId:config?.dealer_id || "SAMPLE-DEALER",gallery:async path=>{
+      const store = tenant ? {dealerId:tenant.id,dealerName:tenant.name,crmEmail:config?.crm_email || "",crmFormat:config?.crm_format || ""} : worker.carGurusDemo;
+      const feed = await worker.readCarGurusInventory(db,{...store,origin,useDealerCash:!tenant || !!tenant.bhph,gallery:async path=>{
         const asset = await worker.default.fetch(new Request("https://localhost/" + path),{});
         if (!asset.ok) throw Error("Inventory gallery unavailable");
         return asset.json();
@@ -543,7 +548,7 @@ createServer(async(req,res)=>{
         if (feed.blockers.length) { res.writeHead(409,hdr).end(feed.blockers.join(" ")); return; }
         res.writeHead(200,{...hdr,"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="cargurus-inventory-review.csv"'}).end(worker.carGurusCsv(feed.rows));
       } else {
-        res.writeHead(200,{...hdr,"Content-Type":"application/json"}).end(JSON.stringify({dealerId:config?.dealer_id || "",requested:!!config?.requested,
+        res.writeHead(200,{...hdr,"Content-Type":"application/json"}).end(JSON.stringify({dealerId:store.dealerId,crmEmail:manager?store.crmEmail:undefined,crmFormat:manager?store.crmFormat:undefined,requested:!!config?.requested,
           canExport:manager,canConfigure:!!tenant && manager,eligible:feed.rows.length,excluded:feed.excluded,blockers:feed.blockers,
           lastSent:config?.last_sent,sentRows:config?.sent_rows,lastResult:config?.last_result}));
       }

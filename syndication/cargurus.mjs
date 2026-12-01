@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import {photoQueue,prepareCarGurusPhotos} from "./cargurus-images.mjs";
 import { carGurusCsv, readCarGurusInventory, ensureCarGurusSettings } from "../showroom/worker/cargurus-feed.mjs";
 import { uploadCarGurus, validateCarGurusRoutes } from "./cargurus-sftp.mjs";
 
-async function loadGallery(path) {
+export async function loadGallery(path) {
   return JSON.parse(await readFile(new URL("../showroom/web/" + path,import.meta.url),"utf8"));
 }
 
@@ -17,10 +19,16 @@ async function tenantSnapshot(connectionString, store, dealerId) {
   const tenant = new pg.Client({connectionString:url.href,connectionTimeoutMillis:10000,statement_timeout:30000});
   await tenant.connect();
   try {
-    await tenant.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    if (!store.database_name) await tenant.query('SET LOCAL search_path TO "' + schema + '"');
+    if (!store.database_name) await tenant.query('SET search_path TO "' + schema + '"');
     const origin = "https://" + (store.verified_domain || store.slug + ".autodealership.si");
-    const result = await readCarGurusInventory(tenant,{origin,dealerId,useDealerCash:store.bhph,gallery:loadGallery});
+    const params={origin,dealerId,dealerName:store.name,crmEmail:store.crm_email,crmFormat:store.crm_format,useDealerCash:store.bhph,gallery:loadGallery};
+    const queue=photoQueue();
+    await readCarGurusInventory(tenant,{...params,collectPhotos:queue.collect});
+    const batchSize=Number(process.env.CARGURUS_PHOTO_BATCH || 48);
+    if(!Number.isInteger(batchSize) || batchSize<1 || batchSize>4000) throw Error("Invalid photo batch size");
+    await prepareCarGurusPhotos(tenant,dealerId,queue.batch(batchSize));
+    await tenant.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const result = await readCarGurusInventory(tenant,params);
     await tenant.query("COMMIT");
     return result;
   } finally { await tenant.end(); }
@@ -29,17 +37,18 @@ async function tenantSnapshot(connectionString, store, dealerId) {
 export async function deliverCarGurusRoute(control,connectionString,config,route,{snapshot=tenantSnapshot,upload=uploadCarGurus}={}) {
   await control.query("BEGIN");
   try {
-    const {rows:[store]} = await control.query("SELECT s.id,s.slug,s.bhph,s.verified_domain,s.database_name,c.dealer_id FROM public.client_sites s JOIN public.cargurus_syndication c ON c.site_id=s.id WHERE s.id=$1 AND c.requested FOR UPDATE OF c SKIP LOCKED",[route.siteId]);
+    const {rows:[store]} = await control.query("SELECT s.id,s.name,s.slug,s.bhph,s.verified_domain,s.database_name,c.dealer_id,c.crm_email,c.crm_format FROM public.client_sites s JOIN public.cargurus_syndication c ON c.site_id=s.id WHERE s.id=$1 AND c.requested FOR UPDATE OF c SKIP LOCKED",[route.siteId]);
     if (!store) { await control.query("COMMIT"); return "skipped"; }
     let message, count = null;
-    if (route.dealerId !== store.dealer_id) message = "Blocked: approved dealer ID does not match dealer settings.";
+    if (route.dealerId !== store.id || route.dealerId !== store.dealer_id) message = "Blocked: approved dealer ID does not match dealer settings.";
     else {
       try {
         const feed = await snapshot(connectionString,store,route.dealerId);
         if (feed.blockers.length) message = feed.blockers.join(" ");
         else if (feed.total > 0 && !feed.rows.length) message = "Blocked: review excluded inventory before replacing the feed.";
         else {
-          await upload(config,route.file,Buffer.from(carGurusCsv(feed.rows),"utf8"));
+          const csv=Buffer.from(carGurusCsv(feed.rows),"utf8");
+          await upload(config,route.file,route.file.toLowerCase().endsWith(".gz") ? gzipSync(csv) : csv);
           count = feed.rows.length;
           message = "SFTP file delivered. " + feed.excluded.length + " excluded.";
         }

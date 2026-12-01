@@ -19,6 +19,8 @@
       status.textContent = [state, data.eligible + " eligible; " + data.excluded.length + " excluded.", ...data.blockers, last, data.lastResult || ""].filter(Boolean).join(" ");
       form.hidden = !data.canConfigure;
       form.elements.dealerId.value = data.dealerId || "";
+      form.elements.crmEmail.value = data.crmEmail || "";
+      form.elements.crmFormat.value = data.crmFormat || "";
       form.elements.requested.checked = data.requested;
       el("cargurus-download").hidden = data.blockers.length > 0 || !data.canExport;
       for (const row of data.excluded) {
@@ -34,8 +36,8 @@
     button.disabled = true;
     try {
       const res = await window.readDealerDesk(endpoint, {method:"PUT",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({dealerId:form.elements.dealerId.value.trim(),requested:form.elements.requested.checked})});
-      if (!res.ok) throw new Error(res.status === 422 ? "Enter the dealer ID supplied for CarGurus delivery." : "Could not save CarGurus settings.");
+        body:JSON.stringify({crmEmail:form.elements.crmEmail.value.trim(),crmFormat:form.elements.crmFormat.value,requested:form.elements.requested.checked})});
+      if (!res.ok) throw new Error(res.status === 422 ? "Enter a valid CRM lead email and select the format it accepts." : "Could not save CarGurus settings.");
       await load();
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }

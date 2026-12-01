@@ -5,6 +5,7 @@ services:
       context: ..
       dockerfile: syndication/Dockerfile
     environment:
+      CARGURUS_PHOTO_BATCH: ${CARGURUS_PHOTO_BATCH:-48}
       CARGURUS_DATABASE_URL: ${CARGURUS_DATABASE_URL:?set the showroom control database URL}
     volumes:
       - ${CARGURUS_SECRETS_DIR:?set the protected credentials directory}:/run/cargurus:ro

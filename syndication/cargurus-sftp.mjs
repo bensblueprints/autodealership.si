@@ -12,7 +12,7 @@ export function validateCarGurusRoutes(config) {
   for (const route of config.dealers) {
     if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(route.siteId) ||
         !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(route.dealerId) ||
-        typeof route.file !== "string" || !/^\/?(?:[a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*\.csv$/i.test(route.file) ||
+        typeof route.file !== "string" || !/^\/?(?:[a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*\.csv(?:\.gz)?$/i.test(route.file) ||
         sites.has(route.siteId) || ids.has(route.dealerId.toLowerCase()) || files.has(route.file.replace(/^\//,"").toLowerCase()))
       throw Error("Invalid or duplicate CarGurus dealer mapping.");
     sites.add(route.siteId); ids.add(route.dealerId.toLowerCase()); files.add(route.file.replace(/^\//,"").toLowerCase());
