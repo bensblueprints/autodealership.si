@@ -31,6 +31,7 @@ function dealerPool(name){
 }
 await pool.query("ALTER TABLE public.client_sites ADD COLUMN IF NOT EXISTS database_name text UNIQUE");
 await worker.createNumberRegistry(pool);
+await worker.ensureCarGurusSettings(pool);
 const db={async query(sql,args){
   const tenant=scope.getStore();if(!tenant)return pool.query(sql,args);
   const conn=await pool.connect();
@@ -516,6 +517,37 @@ createServer(async(req,res)=>{
       if(prefix){res.writeHead(302,{Location:"/onboarding/clerk-login?site="+encodeURIComponent(tenant.slug),"Cache-Control":"no-store"}).end();return}
       if(base.hostname!==tenant.slug+".autodealership.si"){res.writeHead(302,{Location:"https://"+tenant.slug+".autodealership.si/dealer-login"}).end();return}
       res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Frame-Options":"DENY"}).end(clerkDealerPage(clerkOrg,tenant.slug));return;
+    }
+    if (["/api/syndication/cargurus","/api/syndication/cargurus.csv"].includes(route.pathname)) {
+      const hdr = {"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
+      const csv = route.pathname.endsWith(".csv");
+      const manager = Boolean(managesUsers || clerkRole === "org:admin");
+      if (!privateAdmin || (csv && !manager)) { res.writeHead(403,hdr).end(); return; }
+      if (req.method === "PUT" && !csv) {
+        if (!tenant || !manager || req.headers.origin !== base.origin || !req.headers["content-type"]?.startsWith("application/json")) { res.writeHead(403,hdr).end(); return; }
+        let input;
+        try { input = JSON.parse(body); } catch { res.writeHead(400,hdr).end(); return; }
+        if (typeof input?.requested !== "boolean" || !(worker.validCarGurusId(input.dealerId) || (!input.requested && input.dealerId === ""))) { res.writeHead(422,hdr).end(); return; }
+        await pool.query("INSERT INTO public.cargurus_syndication(site_id,dealer_id,requested) VALUES ($1,$2,$3) ON CONFLICT(site_id) DO UPDATE SET dealer_id=excluded.dealer_id,requested=excluded.requested,last_sent=CASE WHEN cargurus_syndication.dealer_id=excluded.dealer_id THEN cargurus_syndication.last_sent END,sent_rows=CASE WHEN cargurus_syndication.dealer_id=excluded.dealer_id THEN cargurus_syndication.sent_rows END,last_result=CASE WHEN cargurus_syndication.dealer_id=excluded.dealer_id AND cargurus_syndication.requested=excluded.requested THEN cargurus_syndication.last_result ELSE NULL END", [tenant.id,input.dealerId,input.requested]);
+        res.writeHead(204,hdr).end(); return;
+      }
+      if (req.method !== "GET") { res.writeHead(405,{...hdr,Allow:csv?"GET":"GET, PUT"}).end(); return; }
+      const config = tenant ? (await pool.query("SELECT dealer_id,requested,last_sent,sent_rows,last_result FROM public.cargurus_syndication WHERE site_id=$1",[tenant.id])).rows[0] : null;
+      const origin = "https://" + (tenant ? tenant.verified_domain || tenant.slug + ".autodealership.si" : "demo.autodealership.si");
+      const feed = await worker.readCarGurusInventory(db,{origin,useDealerCash:!tenant || !!tenant.bhph,dealerId:config?.dealer_id || "SAMPLE-DEALER",gallery:async path=>{
+        const asset = await worker.default.fetch(new Request("https://localhost/" + path),{});
+        if (!asset.ok) throw Error("Inventory gallery unavailable");
+        return asset.json();
+      }});
+      if (csv) {
+        if (feed.blockers.length) { res.writeHead(409,hdr).end(feed.blockers.join(" ")); return; }
+        res.writeHead(200,{...hdr,"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="cargurus-inventory-review.csv"'}).end(worker.carGurusCsv(feed.rows));
+      } else {
+        res.writeHead(200,{...hdr,"Content-Type":"application/json"}).end(JSON.stringify({dealerId:config?.dealer_id || "",requested:!!config?.requested,
+          canExport:manager,canConfigure:!!tenant && manager,eligible:feed.rows.length,excluded:feed.excluded,blockers:feed.blockers,
+          lastSent:config?.last_sent,sentRows:config?.sent_rows,lastResult:config?.last_result}));
+      }
+      return;
     }
     const feedPublic=route.pathname==="/feeds/google-vehicles.xml";
     if(feedPublic || route.pathname==="/api/vehicle-feed-status" || route.pathname==="/api/conversions.csv"){

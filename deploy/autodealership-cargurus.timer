@@ -1,0 +1,11 @@
+[Unit]
+Description=Publish scheduled CarGurus inventory updates
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+Unit=autodealership-cargurus.service
+
+[Install]
+WantedBy=timers.target

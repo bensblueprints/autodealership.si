@@ -1,0 +1,10 @@
+[Unit]
+Description=Send approved AutoDealership inventory snapshots to CarGurus
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/autodealership-syndication
+EnvironmentFile=/etc/autodealership/cargurus.env
+ExecStart=/usr/bin/docker compose -p apex-showroom -f deploy/compose.cargurus.yaml run --rm --no-deps cargurus

@@ -1,0 +1,13 @@
+services:
+  cargurus:
+    profiles: [syndication]
+    build:
+      context: ..
+      dockerfile: syndication/Dockerfile
+    environment:
+      CARGURUS_DATABASE_URL: ${CARGURUS_DATABASE_URL:?set the showroom control database URL}
+    volumes:
+      - ${CARGURUS_SECRETS_DIR:?set the protected credentials directory}:/run/cargurus:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
